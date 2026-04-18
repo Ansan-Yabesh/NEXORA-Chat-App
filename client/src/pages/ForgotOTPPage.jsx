@@ -1,0 +1,165 @@
+import { useState, useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import { ArrowLeft } from 'lucide-react'
+import { verifyForgotOTP, forgotPassword } from '../api/auth.api.js'
+import toast from 'react-hot-toast'
+
+const ForgotOTPPage = () => {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const email = location.state?.email
+
+  const [otp, setOtp] = useState(['', '', '', '', '', ''])
+  const [loading, setLoading] = useState(false)
+  const [resendTimer, setResendTimer] = useState(60)
+  const inputRefs = useRef([])
+
+  useEffect(() => {
+    if (!email) navigate('/forgot-password')
+  }, [email])
+
+  useEffect(() => {
+    if (resendTimer === 0) return
+    const interval = setInterval(() => setResendTimer((p) => p - 1), 1000)
+    return () => clearInterval(interval)
+  }, [resendTimer])
+
+  const handleChange = (value, index) => {
+    if (!/^\d*$/.test(value)) return
+    const newOtp = [...otp]
+    newOtp[index] = value.slice(-1)
+    setOtp(newOtp)
+    if (value && index < 5) inputRefs.current[index + 1]?.focus()
+  }
+
+  const handleKeyDown = (e, index) => {
+    if (e.key === 'Backspace' && !otp[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus()
+    }
+  }
+
+  const handlePaste = (e) => {
+    const pasted = e.clipboardData.getData('text').slice(0, 6).split('')
+    if (pasted.every((c) => /\d/.test(c))) {
+      const newOtp = [...pasted, ...Array(6).fill('')].slice(0, 6)
+      setOtp(newOtp)
+      inputRefs.current[5]?.focus()
+    }
+  }
+
+  const handleVerify = async () => {
+    const otpString = otp.join('')
+    if (otpString.length !== 6) return toast.error('Please enter complete OTP')
+
+    setLoading(true)
+    try {
+      const res = await verifyForgotOTP({ email, otp: otpString })
+      toast.success('OTP verified! Set your new password 💜')
+      navigate('/reset-password', {
+        state: {
+          email,
+          resetToken: res.data.resetToken,
+        },
+      })
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Invalid OTP')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResend = async () => {
+    try {
+      await forgotPassword(email)
+      toast.success('OTP resent! 📧')
+      setResendTimer(60)
+      setOtp(['', '', '', '', '', ''])
+      inputRefs.current[0]?.focus()
+    } catch (err) {
+      toast.error('Failed to resend OTP')
+    }
+  }
+
+  return (
+    <div className='min-h-screen bg-[#0F0F1A] flex items-center justify-center px-4 py-8 relative overflow-hidden'>
+      <div className='absolute w-64 h-64 sm:w-96 sm:h-96 bg-purple-700 rounded-full blur-3xl opacity-10 -top-20 -left-20 pointer-events-none' />
+      <div className='absolute w-48 h-48 bg-purple-500 rounded-full blur-3xl opacity-10 -bottom-10 -right-10 pointer-events-none' />
+
+      <motion.div
+        initial={{ opacity: 0, y: 40 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6 }}
+        className='w-full max-w-sm sm:max-w-md bg-[#1E1B2E] rounded-2xl p-6 sm:p-8 shadow-2xl border border-purple-900 relative z-10'
+      >
+        <button
+          onClick={() => navigate('/forgot-password')}
+          className='flex items-center gap-2 text-gray-400 hover:text-white transition text-sm mb-6'
+        >
+          <ArrowLeft className='w-4 h-4' />
+          Back
+        </button>
+
+        <div className='text-center mb-7'>
+          <div className='w-14 h-14 bg-purple-600/20 rounded-2xl flex items-center justify-center mx-auto mb-4'>
+            <span className='text-2xl'>📧</span>
+          </div>
+          <h1 className='text-2xl sm:text-3xl font-bold text-white'>
+            Check Your Email
+          </h1>
+          <p className='text-gray-400 text-sm mt-2'>
+            We sent a 6-digit OTP to
+          </p>
+          <p className='text-purple-400 font-semibold text-sm mt-1 break-all'>
+            {email}
+          </p>
+        </div>
+
+        {/* OTP Inputs */}
+        <div className='flex justify-center gap-2 sm:gap-3 mb-6' onPaste={handlePaste}>
+          {otp.map((digit, index) => (
+            <input
+              key={index}
+              ref={(el) => (inputRefs.current[index] = el)}
+              type='text'
+              inputMode='numeric'
+              maxLength={1}
+              value={digit}
+              onChange={(e) => handleChange(e.target.value, index)}
+              onKeyDown={(e) => handleKeyDown(e, index)}
+              className='w-10 h-12 sm:w-12 sm:h-14 text-center text-lg sm:text-xl font-bold bg-[#2D2B3D] text-white rounded-xl border-2 border-transparent focus:border-purple-500 outline-none transition caret-purple-400'
+            />
+          ))}
+        </div>
+
+        <motion.button
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.98 }}
+          onClick={handleVerify}
+          disabled={loading}
+          className='w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-3 rounded-xl transition disabled:opacity-50 text-sm sm:text-base'
+        >
+          {loading ? 'Verifying...' : 'Verify OTP 💜'}
+        </motion.button>
+
+        <div className='text-center mt-5'>
+          {resendTimer > 0 ? (
+            <p className='text-gray-500 text-xs sm:text-sm'>
+              Resend OTP in{' '}
+              <span className='text-purple-400 font-semibold'>{resendTimer}s</span>
+            </p>
+          ) : (
+            <button
+              onClick={handleResend}
+              className='text-purple-400 hover:underline text-xs sm:text-sm font-medium'
+            >
+              Resend OTP
+            </button>
+          )}
+        </div>
+      </motion.div>
+    </div>
+  )
+}
+
+export default ForgotOTPPage
